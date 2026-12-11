@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Client Time Log</title>
+<meta name="claude:search" content="A personal time tracker for consulting work. Start and stop a timer per client, add entries by hand, and review a log by week. A report view totals hours by client, category and week for any period, with copy-ready summaries and CSV export. Works like a digital timesheet or punch clock.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact, a working tool for a busy consultant
+   IDEA: an engineering timesheet; a punch clock card with a cobalt title strip
+   PICTURE: the live clock and client punch buttons, large, at the top
+   COLOUR and TYPE: cobalt strip, white, pale blue zones; Space Grotesk numerals, Inter text
+   LAYOUT: strip, clock panel + quick entry, then tabs for Log, Report, Clients */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#11131a,#e8ebf5);--mute:light-dark(#5a6072,#9aa1b8);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d6dcf0,#252d48);--co:#1240e0;--co2:light-dark(#1240e0,#7d98ff);--ok:light-dark(#0b7a4b,#4fd39a);--warn:light-dark(#a35a00,#ffb661);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk",Inter,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 16px;cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--co2);outline-offset:2px}
+button.pri{background:var(--co);border-color:var(--co);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);width:100%}
+label{display:block;font-size:13px;color:var(--mute);font-weight:500;margin-bottom:4px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.strip{background:var(--co);color:#fff}
+.strip .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding-block:18px}
+.strip h1{margin:0;font-size:32px;line-height:1.05;font-weight:700}
+.strip .meta{display:flex;gap:24px;flex-wrap:wrap;font-size:14px}
+.strip .meta b{display:block;font-family:"Space Grotesk";font-size:22px;line-height:1.1}
+#status{font-size:13px;padding:6px max(4vw,16px);background:var(--zone);color:var(--mute);text-align:center}
+#status:empty{display:none}
+</style>
+<header class="strip"><div class="wrap">
+  <h1>Client time log</h1>
+  <div class="meta">
+    <div>Today<b class="num" id="mToday">0.00 h</b></div>
+    <div>This week<b class="num" id="mWeek">0.00 h</b></div>
+    <div>This month<b class="num" id="mMonth">0.00 h</b></div>
+  </div>
+</div></header>
+<div id="status" role="status">Loading your log…</div>
+
+<style>
+.top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;padding-block:24px}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--zone);border:1px solid var(--line);border-radius:16px;padding:20px}
+.panel h2{margin:0 0 12px;font-size:20px}
+.clients{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.clients button{flex:1 1 140px;text-align:left;padding:10px 14px;min-height:56px;line-height:1.25}
+.clients button small{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.clients button[aria-pressed=true]{border:2px solid var(--cc);box-shadow:inset 6px 0 0 var(--cc)}
+.clock{font-family:"Space Grotesk";font-weight:600;font-size:clamp(52px,9vw,88px);line-height:1;letter-spacing:-.02em;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+.clock.on{color:var(--co2)}
+#runInfo{color:var(--mute);font-size:14px;min-height:22px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px;margin:12px 0}
+@media(max-width:480px){.row2{grid-template-columns:minmax(0,1fr)}}
+#tBtn{width:100%;min-height:56px;font-size:18px}
+#tBtn.stop{background:var(--bad);border-color:var(--bad);color:#fff}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+@media(max-width:480px){.g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.tp{font-size:13px;color:var(--co2);font-weight:600;min-height:20px;margin-top:3px}.tp.bad{color:var(--bad)}
+.hint.bad{color:var(--bad);font-weight:600;font-size:14px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+</style>
+<main class="wrap">
+<section class="top">
+  <div class="panel" aria-labelledby="hTimer">
+    <h2 id="hTimer">Punch clock</h2>
+    <div class="clients" id="tClients"></div>
+    <div class="clock num" id="clock">0:00:00</div>
+    <div id="runInfo">Pick a client, add what you're working on, then start.</div>
+    <div class="row2">
+      <div><label for="tCat">Category</label><select id="tCat"></select></div>
+      <div><label for="tTask">What you're doing</label><input id="tTask" placeholder="e.g. Shadow payroll run with Jenn"></div>
+    </div>
+    <button id="tBtn" class="pri">Start timer</button>
+  </div>
+
+  <form class="panel" id="mForm" aria-labelledby="hManual">
+    <h2 id="hManual">Add time by hand</h2>
+    <div class="g2">
+      <div><label for="mDate">Date</label><input type="date" id="mDate" required></div>
+      <div><label for="mClient">Client</label><select id="mClient"></select></div>
+    </div>
+    <div class="g2">
+      <div><label for="mStart">Start time</label><input id="mStart" autocomplete="off" placeholder="9:30 am"><div class="tp" id="mStartP"></div></div>
+      <div><label for="mEnd">End time</label><input id="mEnd" autocomplete="off" placeholder="11 am"><div class="tp" id="mEndP"></div></div>
+    </div>
+    <div style="margin-bottom:10px"><label for="mDur">Or total time</label><input id="mDur" autocomplete="off" placeholder="1:30, 1.5 or 45m"><div class="tp" id="mDurP"></div></div>
+    <div class="g2">
+      <div><label for="mCat">Category</label><select id="mCat"></select></div>
+      <div><label for="mTask">Task</label><input id="mTask" placeholder="What did you do?"></div>
+    </div>
+    <p class="hint" id="mMsg" role="status"></p>
+    <div class="acts"><button class="pri" id="mSave">Add entry</button><button type="button" id="mCancel" hidden>Cancel edit</button></div>
+  </form>
+</section>
+
+<style>
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin-top:8px}
+.tabs button{border:0;border-radius:10px 10px 0 0;background:none;color:var(--mute);margin-bottom:-2px;border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--co2)}
+.view{padding:20px 0 48px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:16px}
+.filters>div{flex:1 1 160px;max-width:260px}
+.day{margin-bottom:18px}
+.day h3{font-size:15px;margin:0 0 6px;display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:4px}
+.ent{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)}
+.ent .dot{width:10px;height:10px;border-radius:50%;background:var(--cc)}
+.ent .t{font-size:15px}.ent .t small{display:block;color:var(--mute);font-size:13px}
+.ent .h{font-family:"Space Grotesk";font-weight:600;white-space:nowrap;text-align:right}
+.ent .b{display:flex;gap:4px}.ent .b button{min-height:40px;padding:0 10px;font-size:14px;font-weight:500}
+.empty{color:var(--mute);padding:24px;text-align:center;background:var(--zone);border-radius:12px}
+</style>
+<nav class="tabs" role="tablist">
+  <button role="tab" id="tab-log" aria-selected="true" data-v="log">Log</button>
+  <button role="tab" id="tab-report" aria-selected="false" data-v="report">Report</button>
+  <button role="tab" id="tab-clients" aria-selected="false" data-v="clients">Clients</button>
+</nav>
+
+<section class="view" id="v-log">
+  <div class="filters">
+    <div><label for="lClient">Client</label><select id="lClient"></select></div>
+    <div><label for="lWeek">Week of</label><input type="date" id="lWeek"></div>
+    <div style="flex:0 0 auto"><button type="button" id="lPrev" aria-label="Previous week">◀</button> <button type="button" id="lNext" aria-label="Next week">▶</button></div>
+  </div>
+  <div id="logOut"></div>
+</section>
+
+<style>
+.rep{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:20px}
+@media(max-width:860px){.rep{grid-template-columns:minmax(0,1fr)}}
+.big{font-family:"Space Grotesk";font-size:clamp(44px,7vw,64px);font-weight:700;line-height:1}
+.big small{font-size:18px;font-weight:500;color:var(--mute)}
+.bars{margin-top:16px}
+.bar{margin-bottom:10px}.bar .l{display:flex;justify-content:space-between;font-size:14px}
+.bar .tr{height:10px;background:var(--line);border-radius:5px;overflow:hidden}.bar .fl{height:100%;background:var(--cc,var(--co))}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:20px;white-space:nowrap}
+.tag.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.tag.lo{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.tag.hi{color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent)}
+pre#sumTxt{white-space:pre-wrap;background:var(--zone);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:13px;max-height:320px;overflow:auto}
+</style>
+<section class="view" id="v-report" hidden>
+  <div class="filters">
+    <div><label for="rClient">Client</label><select id="rClient"></select></div>
+    <div><label for="rPer">Period</label><select id="rPer">
+      <option value="tm">This month</option><option value="lm">Last month</option>
+      <option value="tw">This week</option><option value="lw">Last week</option><option value="c">Custom range</option></select></div>
+    <div class="rc"><label for="rFrom">From</label><input type="date" id="rFrom"></div>
+    <div class="rc"><label for="rTo">To</label><input type="date" id="rTo"></div>
+    <div><label for="rRound">Round each entry</label><select id="rRound">
+      <option value="0">Exact minutes</option><option value="6">To 0.1 h (6 min)</option><option value="15">To 0.25 h (15 min)</option></select></div>
+  </div>
+  <div class="rep">
+    <div class="panel">
+      <div id="rHead" style="font-size:14px;color:var(--mute)"></div>
+      <div class="big num" id="rTot">0.00 <small>hours</small></div>
+      <div id="rAmt" style="color:var(--mute);font-size:14px"></div>
+      <div class="bars" id="rCats"></div>
+      <h3 style="font-size:15px;margin:18px 0 6px">By week</h3>
+      <table><thead><tr><th>Week of</th><th class="n">Hours</th><th></th></tr></thead><tbody id="rWeeks"></tbody></table>
+    </div>
+    <div>
+      <div class="acts" style="margin:0 0 12px"><button class="pri" id="rCopy">Copy summary for email</button><button id="rCsv">Download CSV</button><button id="rCsvCopy">Copy CSV</button></div>
+      <pre id="sumTxt"></pre>
+      <div class="scroll"><table><thead><tr><th>Date</th><th>Category</th><th>Task</th><th class="n">Hours</th></tr></thead><tbody id="rRows"></tbody></table></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.cl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
+.cl .panel h3{margin:0 0 10px;display:flex;align-items:center;gap:8px;font-size:18px}
+.sw{width:14px;height:14px;border-radius:4px;background:var(--cc)}
+textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)}
+</style>
+<section class="view" id="v-clients" hidden>
+  <p class="hint" style="margin:0 0 14px">Set each client's categories (one per line), an optional weekly hours target, and an optional hourly rate. Reports use these.</p>
+  <div class="cl" id="clOut"></div>
+  <div class="acts"><button id="clAdd">Add a client</button><button class="pri" id="clSave">Save client settings</button></div>
+</section>
+</main>
+
+<style>
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;display:flex;gap:12px;align-items:center;font-size:14px;z-index:9;max-width:calc(100vw - 32px)}
+#toast[hidden]{display:none}#toast button{min-height:36px;background:transparent;color:inherit;border-color:currentColor}
+</style>
+<div id="toast" hidden><span id="toastT"></span><button id="toastU" hidden>Undo</button></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const addD=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const monday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());return addD(x,-((x.getDay()+6)%7))};
+const fmtD=s=>parse(s).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+const fmtLong=s=>parse(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+const hrs=m=>(m/60).toFixed(2);
+const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
+
+const DEFAULTS=[
+ {id:'flowfi',name:'FlowFi',sub:'Freestyle HR engagement',color:'#1240e0',target:'',rate:'',cats:['HR inbox','Payroll (Gusto)','Onboarding','Meetings & calls','Admin & reporting']},
+ {id:'sunstone',name:'Sunstone Therapies',sub:'HR admin & payroll',color:'#c2410c',target:'5-10',rate:'',cats:['Payroll (Gusto)','Onboarding / I-9 / E-Verify','HR admin','Meetings & calls','Email & coordination']}
+];
+const COLORS=['#1240e0','#c2410c','#0b7a4b','#7c3aed','#b45309','#0e7490'];
+let S={clients:structuredClone(DEFAULTS),running:null};
+const stopped=new Set();let sWrites=0,busy=false;
+let E=[];let ready=false;let db=null;let local=false;
+let selClient='flowfi';let editId=null;let view='log';
+
+const cli=id=>S.clients.find(c=>c.id===id)||{id,name:id,color:'#888',cats:[],sub:''};
+const setStatus=t=>$('status').textContent=t;
+
+/* storage */
+const LS='ctl-v1';
+function lsSave(){try{localStorage.setItem(LS,JSON.stringify({S,E}))}catch(e){}}
+const slow=p=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')),12000))]);
+async function saveEntry(e){const i=E.findIndex(x=>x.id===e.id);i<0?E.push(e):E[i]=e;
+ if(local){lsSave();render();return}
+ render();await slow(db.collection('entries').doc(e.id).set(e))}
+async function delEntry(id){E=E.filter(x=>x.id!==id);
+ if(local){lsSave();render();return}
+ render();await slow(db.collection('entries').doc(id).delete())}
+async function saveSettings(){if(local){lsSave();render();return}
+ sWrites++;try{await slow(db.collection('settings').doc('main').set(JSON.parse(JSON.stringify(S))))}finally{sWrites--}}
+
+function goLocal(why){local=true;try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j){S=j.S;E=j.E}}catch(e){}
+ setStatus(why+' Entries are saved in this browser only for now.');ready=true;render()}
+
+let toastTimer,undoFn;
+function toast(t,undo){$('toastT').textContent=t;undoFn=undo;$('toastU').hidden=!undo;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,6000)}
+$('toastU').onclick=()=>{undoFn&&undoFn();$('toast').hidden=true};
+
+/* selects */
+function fillSel(el,opts,val){el.innerHTML=opts.map(o=>`<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('');if(val!=null&&opts.some(o=>o[0]===val))el.value=val}
+const cliOpts=()=>S.clients.map(c=>[c.id,c.name]);
+const catOpts=id=>cli(id).cats.map(c=>[c,c]).concat([['Other','Other']]);
+
+/* timer */
+function renderTimer(){
+ const r=S.running;
+ $('tClients').innerHTML=S.clients.map(c=>`<button type="button" data-c="${esc(c.id)}" style="--cc:${esc(c.color)}" aria-pressed="${(r?r.client:selClient)===c.id}" ${r?'disabled':''}>${esc(c.name)}<small>${esc(c.sub||'')}</small></button>`).join('');
+ const cid=r?r.client:selClient;
+ const cv=$('tCat').value;fillSel($('tCat'),catOpts(cid),r?r.cat:cv);
+ if(r){$('tTask').value=r.task||'';$('tCat').value=r.cat}
+ $('tBtn').textContent=r?'Stop and save':'Start timer';$('tBtn').className=r?'stop':'pri';
+ tick()}
+function tick(){const r=S.running;const el=$('clock');
+ if(!r){el.textContent='0:00:00';el.classList.remove('on');if(ready)$('runInfo').textContent='Pick a client, add what you\'re working on, then start.';return}
+ const s=Math.max(0,Math.floor((Date.now()-r.start)/1000));
+ el.textContent=Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);el.classList.add('on');
+ $('runInfo').textContent='Running for '+cli(r.client).name+' since '+new Date(r.start).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}
+setInterval(tick,1000);
+$('tClients').onclick=e=>{const b=e.target.closest('button[data-c]');if(!b||S.running)return;selClient=b.dataset.c;renderTimer();syncManualClient()};
+$('tBtn').onclick=async()=>{if(busy)return;if(!ready){$('runInfo').textContent='Still connecting to your saved log. Try again in a few seconds.';return}
+ if(!S.running){S.running={client:selClient,cat:$('tCat').value,task:$('tTask').value.trim(),start:Date.now()};renderTimer();await saveSettings().catch(err);return}
+ const r=S.running;r.cat=$('tCat').value;r.task=$('tTask').value.trim();
+ const mins=Math.max(1,Math.round((Date.now()-r.start)/60000));const st=new Date(r.start);
+ const e={id:'tm-'+r.start,date:ymd(st),client:r.client,cat:r.cat,task:r.task,mins,start:pad(st.getHours())+':'+pad(st.getMinutes()),end:pad(new Date().getHours())+':'+pad(new Date().getMinutes()),created:Date.now()};
+ stopped.add(r.start);S.running=null;$('tTask').value='';busy=true;renderTimer();
+ toast('Saved '+hrs(mins)+' h for '+cli(e.client).name);
+ try{await saveSettings();await saveEntry(e)}catch(x){err(x)}finally{busy=false}};
+$('tTask').onchange=$('tCat').onchange=()=>{if(S.running){S.running.task=$('tTask').value.trim();S.running.cat=$('tCat').value;saveSettings().catch(err)}};
+function err(x){console.error(x);toast('That did not save to the cloud yet. Check your connection; it will show in the log once it saves.')}
+
+/* manual */
+function syncManualClient(){if(editId)return;$('mClient').value=selClient;fillSel($('mCat'),catOpts(selClient))}
+$('mClient').onchange=()=>fillSel($('mCat'),catOpts($('mClient').value));
+function parseT(v){v=String(v||'').toLowerCase().replace(/[\s.]/g,'');if(!v)return null;
+ const m=v.match(/^(\d{1,2})(?::?(\d{2}))?(a|am|p|pm)?$/);if(!m)return NaN;
+ let h=+m[1],mi=+(m[2]||0);if(mi>59||h>23)return NaN;
+ if(m[3]){if(h<1||h>12)return NaN;h=h%12+(m[3][0]==='p'?12:0);return{t:h*60+mi,sfx:true}}
+ if(h>=1&&h<=6)h+=12;
+ return{t:h*60+mi,sfx:h>12||h===0}}
+function fmtT(t){const h=Math.floor(t/60)%24,mi=t%60;return((h+11)%12+1)+':'+pad(mi)+' '+(h<12?'AM':'PM')}
+const hhmm=t=>pad(Math.floor(t/60)%24)+':'+pad(t%60);
+const fromHHMM=v=>{if(!v)return'';const[h,m]=v.split(':').map(Number);return fmtT(h*60+m)};
+function times(){const a=parseT($('mStart').value),b=parseT($('mEnd').value);
+ if(a&&b&&!isNaN(a.t)&&!isNaN(b.t)){let e=b.t;if(e<=a.t&&!$('mEnd').value.match(/[ap]/i)&&e+720>a.t&&e<720)e+=720;let m=e-a.t;if(m<=0)m+=1440;return{a:a.t,b:e%1440,m}}
+ return null}
+function durMins(){const tm=times();if(tm)return tm.m;
+ if(String($('mStart').value).trim()||String($('mEnd').value).trim())return 0;
+ const v=$('mDur').value.trim().toLowerCase();if(!v)return 0;
+ if(v.includes(':')){const[h,m]=v.split(':').map(Number);return(h||0)*60+(m||0)}
+ const n=parseFloat(v);if(isNaN(n))return 0;
+ if(/m/.test(v)&&!/h/.test(v))return Math.round(n);
+ return Math.round(n*60)}
+function preview(){
+ [['mStart','mStartP'],['mEnd','mEndP']].forEach(([i,o])=>{const v=parseT($(i).value),el=$(o);
+  if(!v){el.textContent='';el.className='tp'}else if(isNaN(v.t)){el.textContent='Try 9:30 am or 2 pm';el.className='tp bad'}else{el.textContent='';el.className='tp'}});
+ const tm=times();
+ if(tm){$('mStartP').textContent=fmtT(tm.a);$('mEndP').textContent=fmtT(tm.b);$('mDurP').textContent='= '+hrs(tm.m)+' hours';$('mDurP').className='tp';$('mDur').value='';$('mDur').disabled=true;return}
+ $('mDur').disabled=!!(String($('mStart').value).trim()||String($('mEnd').value).trim());
+ const pa=parseT($('mStart').value);if(pa&&!isNaN(pa.t))$('mStartP').textContent=fmtT(pa.t);
+ const pb=parseT($('mEnd').value);if(pb&&!isNaN(pb.t))$('mEndP').textContent=fmtT(pb.t);
+ const d=$('mDur').disabled?0:durMins();$('mDurP').textContent=d?'= '+hrs(d)+' hours':'';$('mDurP').className='tp'}
+['mStart','mEnd','mDur'].forEach(i=>$(i).addEventListener('input',preview));
+function msg(t,bad){$('mMsg').textContent=t;$('mMsg').className='hint'+(bad?' bad':'')}
+$('mForm').onsubmit=async ev=>{ev.preventDefault();
+ if(!$('mDate').value){msg('Pick a date first.',true);return}
+ const mins=durMins();
+ if(!mins){msg(($('mStart').value||$('mEnd').value)?'Add both a start and an end time, or type a duration like 1:30.':'Add a start and end time, or a duration like 1:30 or 1.5.',true);return}
+ if(mins>16*60){msg('That comes to '+hrs(mins)+' hours. For minutes, type something like 45m.',true);return}
+ const old=editId?E.find(x=>x.id===editId):null;
+ const e={id:editId||uid(),date:$('mDate').value,client:$('mClient').value,cat:$('mCat').value,task:$('mTask').value.trim(),mins,start:'',end:'',created:old?old.created:Date.now()};
+ const tm=times();if(tm){e.start=hhmm(tm.a);e.end=hhmm(tm.b)}
+ const wasEdit=!!editId;
+ const F=['mStart','mEnd','mDur','mTask'],snap=F.map(i=>$(i).value);
+ try{document.activeElement&&document.activeElement.blur()}catch(x){}
+ const wipe=()=>{F.forEach((i,k)=>{if($(i).value===snap[k]&&snap[k]!=='')$(i).value=''});preview()};
+ resetManual();setTimeout(wipe,0);setTimeout(wipe,300);setTimeout(wipe,1000);
+ toast((wasEdit?'Updated ':'Added ')+hrs(mins)+' h for '+cli(e.client).name);
+ try{await saveEntry(e)}catch(x){err(x)}finally{wipe()}};
+function resetManual(){editId=null;['mStart','mEnd','mDur','mTask'].forEach(i=>$(i).value='');preview();$('mDate').value=ymd(new Date());$('mSave').textContent='Add entry';$('mCancel').hidden=true;msg('');syncManualClient()}
+$('mCancel').onclick=resetManual;
+
+/* tabs */
+document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button[data-v]');if(!b)return;view=b.dataset.v;
+ document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));
+ ['log','report','clients'].forEach(v=>$('v-'+v).hidden=v!==view);render()};
+
+/* totals */
+const sum=a=>a.reduce((t,e)=>t+e.mins,0);
+function renderMeta(){const t=new Date(),td=ymd(t),wk=ymd(monday(t)),mo=td.slice(0,7);
+ $('mToday').textContent=hrs(sum(E.filter(e=>e.date===td)))+' h';
+ $('mWeek').textContent=hrs(sum(E.filter(e=>e.date>=wk&&e.date<=td)))+' h';
+ $('mMonth').textContent=hrs(sum(E.filter(e=>e.date.slice(0,7)===mo)))+' h'}
+
+/* log */
+function renderLog(){
+ const f=$('lClient').value;const w0=monday(parse($('lWeek').value||ymd(new Date())));const a=ymd(w0),b=ymd(addD(w0,6));
+ const list=E.filter(e=>e.date>=a&&e.date<=b&&(f==='all'||e.client===f)).sort((x,y)=>y.date.localeCompare(x.date)||(y.start||'').localeCompare(x.start||''));
+ const days=[...new Set(list.map(e=>e.date))];
+ const head=`<p class="hint" style="margin:0 0 12px">Week of ${esc(fmtLong(a))}: <b>${hrs(sum(list))} h</b></p>`;
+ if(!list.length){$('logOut').innerHTML=head+`<div class="empty">${ready?'No time logged this week yet. Start the timer or add an entry above.':'Loading…'}</div>`;return}
+ $('logOut').innerHTML=head+days.map(d=>{const de=list.filter(e=>e.date===d);
+  return `<div class="day"><h3><span>${esc(fmtD(d))}</span><span class="num">${hrs(sum(de))} h</span></h3>`+de.map(e=>{const c=cli(e.client);
+   return `<div class="ent" style="--cc:${esc(c.color)}"><span class="dot"></span><div class="t">${esc(e.task||e.cat)}<small>${esc(c.name)} · ${esc(e.cat)}${e.start?' · '+esc(fromHHMM(e.start))+(e.end?' to '+esc(fromHHMM(e.end)):''):''}</small></div><div class="h">${hrs(e.mins)} h</div><div class="b"><button data-ed="${esc(e.id)}">Edit</button><button data-del="${esc(e.id)}" aria-label="Delete entry">✕</button></div></div>`}).join('')+'</div>'}).join('')}
+$('logOut').onclick=async ev=>{const ed=ev.target.closest('[data-ed]'),dl=ev.target.closest('[data-del]');
+ if(ed){const e=E.find(x=>x.id===ed.dataset.ed);if(!e)return;editId=e.id;$('mDate').value=e.date;$('mClient').value=e.client;fillSel($('mCat'),catOpts(e.client),e.cat);if(![...$('mCat').options].some(o=>o.value===e.cat)){$('mCat').insertAdjacentHTML('afterbegin',`<option>${esc(e.cat)}</option>`);$('mCat').value=e.cat}
+  $('mStart').value=fromHHMM(e.start);$('mEnd').value=fromHHMM(e.end);$('mDur').value=e.start?'':hrs(e.mins);preview();$('mTask').value=e.task||'';$('mSave').textContent='Save changes';$('mCancel').hidden=false;msg('Editing an entry from '+fmtD(e.date)+'.');$('mForm').scrollIntoView({behavior:'smooth',block:'center'})}
+ if(dl){const e=E.find(x=>x.id===dl.dataset.del);if(!e)return;try{await delEntry(e.id);toast('Entry deleted',()=>saveEntry(e).catch(err))}catch(x){err(x)}}};
+$('lClient').onchange=$('lWeek').onchange=renderLog;
+$('lPrev').onclick=()=>{$('lWeek').value=ymd(addD(monday(parse($('lWeek').value)),-7));renderLog()};
+$('lNext').onclick=()=>{$('lWeek').value=ymd(addD(monday(parse($('lWeek').value)),7));renderLog()};
+
+/* report */
+function range(){const p=$('rPer').value,t=new Date();
+ if(p==='tm')return[ymd(new Date(t.getFullYear(),t.getMonth(),1)),ymd(new Date(t.getFullYear(),t.getMonth()+1,0))];
+ if(p==='lm')return[ymd(new Date(t.getFullYear(),t.getMonth()-1,1)),ymd(new Date(t.getFullYear(),t.getMonth(),0))];
+ if(p==='tw')return[ymd(monday(t)),ymd(addD(monday(t),6))];
+ if(p==='lw')return[ymd(addD(monday(t),-7)),ymd(addD(monday(t),-1))];
+ return[$('rFrom').value,$('rTo').value]}
+const rnd=m=>{const r=+$('rRound').value;return r?Math.max(r,Math.round(m/r)*r):m};
+const tgt=c=>{const m=String(c.target||'').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|to)?\s*(\d+(?:\.\d+)?)?\s*$/);return m?[+m[1],m[2]?+m[2]:null]:null};
+let lastRep=null;
+function renderReport(){
+ document.querySelectorAll('.rc').forEach(x=>x.hidden=$('rPer').value!=='c');
+ const[a,b]=range();if($('rPer').value!=='c'){$('rFrom').value=a;$('rTo').value=b}
+ const c=cli($('rClient').value);
+ const list=E.filter(e=>e.client===c.id&&e.date>=a&&e.date<=b).sort((x,y)=>x.date.localeCompare(y.date)||(x.start||'').localeCompare(y.start||''));
+ const rows=list.map(e=>({...e,rm:rnd(e.mins)}));const tot=rows.reduce((t,e)=>t+e.rm,0);
+ $('rHead').textContent=c.name+' · '+(a&&b?fmtLong(a)+' to '+fmtLong(b):'pick dates');
+ $('rTot').innerHTML=hrs(tot)+' <small>hours</small>';
+ $('rAmt').textContent=c.rate?'At $'+(+c.rate).toFixed(2)+'/h: $'+(tot/60*c.rate).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'';
+ const cats={};rows.forEach(e=>cats[e.cat]=(cats[e.cat]||0)+e.rm);const ck=Object.keys(cats).sort((x,y)=>cats[y]-cats[x]);const mx=Math.max(1,...Object.values(cats));
+ $('rCats').innerHTML=ck.length?ck.map(k=>`<div class="bar" style="--cc:${esc(c.color)}"><div class="l"><span>${esc(k)}</span><span class="num">${hrs(cats[k])} h</span></div><div class="tr"><div class="fl" style="width:${(cats[k]/mx*100).toFixed(1)}%"></div></div></div>`).join(''):'<p class="hint">No entries in this period.</p>';
+ const T=tgt(c);const wk={};rows.forEach(e=>{const k=ymd(monday(parse(e.date)));wk[k]=(wk[k]||0)+e.rm});
+ const wks=Object.keys(wk).sort();
+ const tag=m=>{if(!T)return'';const h=m/60;if(h<T[0])return'<span class="tag lo">Under target</span>';if(T[1]!=null&&h>T[1])return'<span class="tag hi">Over target</span>';return'<span class="tag ok">On target</span>'};
+ $('rWeeks').innerHTML=wks.length?wks.map(k=>`<tr><td>${esc(fmtLong(k))}</td><td class="n">${hrs(wk[k])}</td><td>${tag(wk[k])}</td></tr>`).join(''):'<tr><td colspan="3" class="hint">Nothing yet</td></tr>';
+ $('rRows').innerHTML=rows.map(e=>`<tr><td style="white-space:nowrap">${esc(fmtD(e.date))}</td><td>${esc(e.cat)}</td><td>${esc(e.task)}</td><td class="n">${hrs(e.rm)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">No entries in this period.</td></tr>';
+ const L=[c.name+' hours: '+(a&&b?fmtLong(a)+' to '+fmtLong(b):''),'Total: '+hrs(tot)+' hours'+(c.rate?' ($'+(tot/60*c.rate).toFixed(2)+')':''),''];
+ if(ck.length){L.push('By category:');ck.forEach(k=>L.push('  '+k+': '+hrs(cats[k])+' h'));L.push('')}
+ if(wks.length>1||T){L.push('By week'+(T?' (target '+T[0]+(T[1]!=null?' to '+T[1]:'+')+' h/week)':'')+':');wks.forEach(k=>L.push('  Week of '+fmtLong(k)+': '+hrs(wk[k])+' h'));L.push('')}
+ if(rows.length){L.push('Detail:');rows.forEach(e=>L.push('  '+fmtD(e.date)+'  '+hrs(e.rm)+' h  '+e.cat+(e.task?': '+e.task:'')))}
+ $('sumTxt').textContent=L.join('\n');
+ const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+ const csv=[['Date','Client','Category','Task','Start','End','Hours'].join(',')].concat(rows.map(e=>[e.date,c.name,e.cat,e.task,e.start,e.end,hrs(e.rm)].map(q).join(','))).concat([['','','','','','Total',hrs(tot)].map(q).join(',')]).join('\n');
+ lastRep={csv,name:c.name.replace(/[^A-Za-z0-9]+/g,'-')+'_'+a+'_to_'+b+'.csv'}}
+['rClient','rPer','rFrom','rTo','rRound'].forEach(i=>$(i).onchange=renderReport);
+async function copy(t,msg){try{await navigator.clipboard.writeText(t);toast(msg)}catch(e){toast('Copy was blocked. Select the text and copy it manually.')}}
+$('rCopy').onclick=()=>copy($('sumTxt').textContent,'Summary copied');
+$('rCsvCopy').onclick=()=>lastRep&&copy(lastRep.csv,'CSV copied. Paste it into a sheet.');
+let dls=null;
+$('rCsv').onclick=async()=>{if(!lastRep)return;if(!dls){toast('Download is not available here. Use Copy CSV instead.');return}
+ try{await dls.save({filename:lastRep.name,data:lastRep.csv})}catch(e){toast('Download was cancelled.')}};
+
+/* clients */
+function renderClients(){
+ $('clOut').innerHTML=S.clients.map((c,i)=>`<div class="panel" data-i="${i}" style="--cc:${esc(c.color)}"><h3><span class="sw"></span>${esc(c.name)}</h3>
+  <div class="g2"><div><label>Name</label><input data-f="name" value="${esc(c.name)}"></div><div><label>Subtitle</label><input data-f="sub" value="${esc(c.sub||'')}"></div></div>
+  <div class="g3"><div><label>Weekly target (h)</label><input data-f="target" value="${esc(c.target||'')}" placeholder="e.g. 5-10"></div><div><label>Rate ($/h)</label><input data-f="rate" inputmode="decimal" value="${esc(c.rate||'')}" placeholder="optional"></div><div><label>Colour</label><input data-f="color" type="color" value="${esc(c.color)}" style="padding:4px"></div></div>
+  <label>Categories</label><textarea data-f="cats">${esc(c.cats.join('\n'))}</textarea></div>`).join('');
+ }
+function readClients(){document.querySelectorAll('#clOut .panel').forEach(p=>{const c=S.clients[+p.dataset.i];
+ p.querySelectorAll('[data-f]').forEach(f=>{const k=f.dataset.f;c[k]=k==='cats'?f.value.split('\n').map(s=>s.trim()).filter(Boolean):f.value.trim()})})}
+$('clAdd').onclick=()=>{readClients();const n=S.clients.length;S.clients.push({id:uid().slice(0,8),name:'New client',sub:'',color:COLORS[n%COLORS.length],target:'',rate:'',cats:['Meetings & calls','Admin']});renderClients()};
+$('clSave').onclick=async()=>{if(!ready){toast('Still connecting. Try again in a few seconds.');return}readClients();try{await saveSettings();toast('Client settings saved');render()}catch(x){err(x)}};
+
+function render(){
+ fillSel($('lClient'),[['all','All clients']].concat(cliOpts()),$('lClient').value||'all');
+ fillSel($('rClient'),cliOpts(),$('rClient').value||S.clients[0]?.id);
+ if(!editId)fillSel($('mClient'),cliOpts(),$('mClient').value||selClient);
+ if(!$('mCat').options.length)fillSel($('mCat'),catOpts($('mClient').value));
+ renderTimer();renderMeta();renderLog();
+ if(view==='report')renderReport();if(view==='clients'&&!document.activeElement?.closest?.('#clOut'))renderClients()}
+
+$('mDate').value=ymd(new Date());$('lWeek').value=ymd(new Date());
+render();syncManualClient();
+
+/* connect */
+(async()=>{
+ let to=setTimeout(()=>{if(!ready){if(db){ready=true;setStatus('Still waiting on your saved log. New entries will save, but older ones may not show yet.');render()}else goLocal('Could not reach your saved log.')}},8000);
+ try{
+  for(let i=0;i<30&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));
+  const c=window.claude;if(!c||!c.use){clearTimeout(to);goLocal('Cloud saving is not available in this view.');return}
+  c.use('downloads').then(d=>dls=d).catch(()=>{});
+  db=await c.use('db');
+  if(!db){clearTimeout(to);goLocal('Sign in to keep your log in the cloud.');return}
+  let gotS=false,gotE=false;
+  const done=()=>{if(gotS&&gotE&&!ready){ready=true;clearTimeout(to);setStatus('');render()}};
+  db.collection('settings').doc('main').onSnapshot(s=>{
+   if(s.exists){const d=s.data();const keep=sWrites>0||(s.metadata&&s.metadata.hasPendingWrites);
+    let run=d.running?{...d.running}:null;if(run&&stopped.has(run.start))run=null;
+    S={clients:keep?S.clients:((d.clients&&d.clients.length)?structuredClone(d.clients):structuredClone(DEFAULTS)),running:keep?S.running:run};
+    if(!S.clients.some(x=>x.id===selClient))selClient=S.clients[0].id}
+   gotS=true;if(S.running)selClient=S.running.client;done();if(ready)render()},e=>{console.error(e);setStatus('Could not load settings.')});
+  db.collection('entries').onSnapshot(s=>{E=s.docs.map(d=>({...d.data()}));gotE=true;done();if(ready)render()},e=>{console.error(e);setStatus('Could not load entries.')});
+ }catch(e){console.error(e);clearTimeout(to);goLocal('Cloud saving failed to start.')}
+})();
+}
+</script>
+</body>
+</html>
